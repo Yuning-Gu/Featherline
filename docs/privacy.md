@@ -18,6 +18,14 @@ User data lives in three places under the app sandbox:
 
 Apart from the debug-only diagnostics log, nothing else under the sandbox holds user content.
 
+The optional Wear OS companion keeps one encrypted schedule snapshot in its
+own watch sandbox. The snapshot contains the group name, scheduled time,
+completion status, and—unless “Hide medication details” is enabled—the
+displayed medicine, route, and dose text. `WearSnapshotStore` encrypts the
+binary snapshot with AES-256-GCM using a watch-local Android Keystore key. The
+watch manifest sets `allowBackup="false"`, so this cache is not copied by
+Android backup or device transfer.
+
 ## Encryption at rest
 
 The Room database is encrypted with SQLCipher using a 256-bit passphrase. The passphrase itself is wrapped with a hardware-bound key:
@@ -28,9 +36,25 @@ The Room database is encrypted with SQLCipher using a 256-bit passphrase. The pa
 
 Consequences: a copy of `hrt_tracker.db` lifted off the device cannot be decrypted without the Keystore-bound wrapping key, which is bound to that specific device.
 
-## Network behavior
+## Network and paired-watch behavior
 
-No network calls. The `android.permission.INTERNET` permission is **not declared** in [`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml), so the Android runtime would block any networking syscall before the app could attempt it. The layer map in [architecture.md](architecture.md) reflects this — no networking sub-package exists under `data/`, and no library in [`gradle/libs.versions.toml`](https://github.com/mkx173/Featherline/blob/main/gradle/libs.versions.toml) is a networking client (no Retrofit, OkHttp-as-client, Ktor, etc.).
+The phone app still makes no general network calls. The
+`android.permission.INTERNET` permission is **not declared** in
+[`AndroidManifest.xml`](https://github.com/mkx173/Featherline/blob/main/app/src/main/AndroidManifest.xml),
+and there is no HTTP client such as Retrofit, OkHttp-as-client, or Ktor.
+
+The Play flavor has one narrower transport: Google Play Services' Wearable
+Data Layer. When a matching Featherline watch app is installed, the phone
+publishes the minimum widget-derived schedule snapshot described above and
+receives snapshot requests or quick-log commands. The phone database remains
+the source of truth; a watch log command goes through the existing validated
+reminder action handler and never writes a second watch-side medication
+database.
+
+The `arm64` and `x64` phone flavors do not compile or register this bridge, so
+F-Droid and GitHub sideload phone builds remain free of the Play Services
+Wearable dependency. The companion feature is therefore available only with
+the Play phone flavor.
 
 ## Android Auto Backup exclusions
 
@@ -73,6 +97,10 @@ Biometric authentication for the optional app lock uses the AndroidX biometric l
 
 Android removes the entire app sandbox on uninstall, including the encrypted database, the secure-storage SharedPreferences, and every DataStore file listed above. The Keystore-wrapped key for the database passphrase is also discarded when the app's UID is removed. Because no remote copy of any of this data exists, no deletion request is needed.
 
+Uninstalling the watch app separately removes its encrypted snapshot and the
+watch-local Keystore key. Removing the watch does not delete the phone
+database.
+
 ## See also
 
 - [safety.md](safety.md) — sister page covering the medical-disclaimer side of user trust.
@@ -80,3 +108,4 @@ Android removes the entire app sandbox on uninstall, including the encrypted dat
 - [data-model.md](data-model.md) — Room entities held inside `hrt_tracker.db`.
 - [backup-format.md](backup-format.md) — the user-controlled encrypted backup format.
 - [reminders.md](reminders.md) — the reminder pipeline that consumes the three declared permissions.
+- [wear-os.md](wear-os.md) — the paired-device data contract and trust boundary.

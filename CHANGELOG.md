@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A Wear OS companion app and Tile show today's schedule and send quick-log
+  actions to the paired phone. The watch cache is encrypted with Android
+  Keystore; phone integration is limited to the Play build so F-Droid remains
+  free of Google Play Services dependencies.
 - A new small home-screen widget shows a chosen Journal date and its running day count.
 - You can pin any Journal date to your home screen as a shortcut that shows its day count and opens straight to that date's milestones.
 - The milestones timeline now marks every 100 days, interleaved with anniversaries.
