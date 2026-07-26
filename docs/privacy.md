@@ -18,13 +18,14 @@ User data lives in three places under the app sandbox:
 
 Apart from the debug-only diagnostics log, nothing else under the sandbox holds user content.
 
-The optional Wear OS companion keeps one encrypted schedule snapshot in its
-own watch sandbox. The snapshot contains the group name, scheduled time,
-completion status, and—unless “Hide medication details” is enabled—the
-displayed medicine, route, and dose text. `WearSnapshotStore` encrypts the
-binary snapshot with AES-256-GCM using a watch-local Android Keystore key. The
-watch manifest sets `allowBackup="false"`, so this cache is not copied by
-Android backup or device transfer.
+The optional Wear OS companion keeps one encrypted display snapshot in its own
+watch sandbox. The snapshot contains the group name, scheduled time, completion
+status, the current estimated estradiol value, 25 two-hour curve samples
+covering the previous 48 hours, and—unless “Hide medication details” is
+enabled—the displayed medicine, route, and dose text. `WearSnapshotStore`
+encrypts the binary snapshot with AES-256-GCM using a watch-local Android
+Keystore key. The watch manifest sets `allowBackup="false"`, so this cache is
+not copied by Android backup or device transfer.
 
 ## Encryption at rest
 
@@ -45,11 +46,12 @@ and there is no HTTP client such as Retrofit, OkHttp-as-client, or Ktor.
 
 The Play flavor has one narrower transport: Google Play Services' Wearable
 Data Layer. When a matching Featherline watch app is installed, the phone
-publishes the minimum widget-derived schedule snapshot described above and
-receives snapshot requests or quick-log commands. The phone database remains
-the source of truth; a watch log command goes through the existing validated
-reminder action handler and never writes a second watch-side medication
-database.
+publishes the bounded widget-derived schedule and estradiol display snapshot
+described above and receives snapshot requests or quick-log commands. The
+phone database and PK engine remain the sources of truth; the watch does not
+recalculate the estimate. A watch log command goes through the existing
+validated reminder action handler and never writes a second watch-side
+medication database.
 
 The `arm64` and `x64` phone flavors do not compile or register this bridge, so
 F-Droid and GitHub sideload phone builds remain free of the Play Services

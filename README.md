@@ -40,7 +40,7 @@ Featherline logs doses across injection, patch, gel, oral, and sublingual routes
 - Encrypted, compressed backup format with restore validation
 - App lock with biometric unlock
 - Home-screen quick-log widget in two sizes, with progress, next-dose, and tap-to-log
-- Wear OS companion app and Tile for today's schedule and quick logging through the paired phone
+- Wear OS companion app and Tile with the current estimated E2 level, a 48-hour curve, today's schedule, and quick logging through the paired phone
 - Journal tab to track meaningful dates on a timeline with milestones, plus per-day notes; pin any date to your home screen as an anchor widget or shortcut showing its running day count
 - No accounts, no telemetry, no network calls — everything stays on device
 - English and Simplified Chinese

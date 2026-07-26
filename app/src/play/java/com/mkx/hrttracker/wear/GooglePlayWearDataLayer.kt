@@ -95,7 +95,8 @@ class GooglePlayWearListenerService : WearableListenerService() {
                                 row.scheduledAt == scheduledAt &&
                                 !row.isFromArchivedGroup &&
                                 (row.status == WidgetDoseStatus.DUE_SOON ||
-                                        row.status == WidgetDoseStatus.OVERDUE)
+                                        row.status == WidgetDoseStatus.OVERDUE ||
+                                        row.status == WidgetDoseStatus.UPCOMING)
                     } == true
                     if (!stillActionable) {
                         entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()

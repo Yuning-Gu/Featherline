@@ -3,6 +3,9 @@ package com.mkx.hrttracker.wear
 import com.mkx.hrttracker.wear.protocol.WearDoseRow
 import com.mkx.hrttracker.wear.protocol.WearDoseSnapshot
 import com.mkx.hrttracker.wear.protocol.WearDoseStatus
+import com.mkx.hrttracker.wear.protocol.WearEstradiolSnapshot
+import java.time.LocalDate
+import java.time.LocalDateTime
 
 data class WearDoseSlot(
     val groupUuid: String,
@@ -37,6 +40,14 @@ fun WearDoseSnapshot.doseSlots(): List<WearDoseSlot> =
         }
         .sortedBy(WearDoseSlot::scheduledAt)
 
+fun WearDoseSnapshot.todayDoseSlots(): List<WearDoseSlot> {
+    val anchorDate = LocalDate.ofEpochDay(anchorDateEpochDay)
+    return doseSlots().filter { slot ->
+        runCatching { LocalDateTime.parse(slot.scheduledAt).toLocalDate() }
+            .getOrNull() == anchorDate
+    }
+}
+
 fun WearDoseSnapshot.nextActionableSlot(): WearDoseSlot? {
     val slots = doseSlots()
     return slots.firstOrNull { it.status == WearDoseStatus.DUE_SOON }
@@ -46,6 +57,27 @@ fun WearDoseSnapshot.nextActionableSlot(): WearDoseSlot? {
 
 fun WearDoseSnapshot.findSlot(actionToken: String): WearDoseSlot? =
     doseSlots().firstOrNull { it.actionToken == actionToken }
+
+fun WearDoseSlot.isQuickLoggable(): Boolean =
+    status == WearDoseStatus.DUE_SOON ||
+            status == WearDoseStatus.OVERDUE ||
+            status == WearDoseStatus.UPCOMING
+
+fun WearDoseSlot.scheduledTimeText(): String =
+    runCatching {
+        LocalDateTime.parse(scheduledAt).toLocalTime().toString().take(5)
+    }.getOrDefault(scheduledAt)
+
+fun WearEstradiolSnapshot.normalizedSamples(): List<Float> {
+    if (samples.isEmpty()) return emptyList()
+    val minimum = samples.min()
+    val maximum = samples.max()
+    val range = maximum - minimum
+    if (!range.isFinite() || range <= 0.0) return List(samples.size) { 0.5f }
+    return samples.map { value ->
+        ((value - minimum) / range).coerceIn(0.0, 1.0).toFloat()
+    }
+}
 
 private fun buildMedicationSummary(row: WearDoseRow): String =
     listOf(row.medicationName, row.doseText)
