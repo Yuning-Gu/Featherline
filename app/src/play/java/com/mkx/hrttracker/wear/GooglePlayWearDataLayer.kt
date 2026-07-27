@@ -9,6 +9,7 @@ import com.mkx.hrttracker.reminder.MedicationReminderSlot
 import com.mkx.hrttracker.wear.protocol.WEAR_LOG_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_PAYLOAD_KEY
 import com.mkx.hrttracker.wear.protocol.WEAR_REQUEST_SNAPSHOT_PATH
+import com.mkx.hrttracker.wear.protocol.WEAR_SKIP_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_SNAPSHOT_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_UPDATED_AT_KEY
 import com.mkx.hrttracker.wear.protocol.WearDoseSnapshot
@@ -74,7 +75,7 @@ class GooglePlayWearListenerService : WearableListenerService() {
                 entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
             }
 
-            WEAR_LOG_DOSE_PATH -> {
+            WEAR_LOG_DOSE_PATH, WEAR_SKIP_DOSE_PATH -> {
                 val command = runCatching {
                     WearProtocolCodec.decodeLogDoseCommand(messageEvent.data)
                 }.getOrNull() ?: return
@@ -89,7 +90,10 @@ class GooglePlayWearListenerService : WearableListenerService() {
 
                 entryPoint.appScope().launch {
                     val currentSnapshot = entryPoint.widgetSnapshotStore().readSnapshot()
-                    val stillActionable = currentSnapshot?.doseRows?.any { row ->
+                    val currentWearRows = currentSnapshot?.wearDoseRows
+                        ?.ifEmpty { currentSnapshot.doseRows }
+                        .orEmpty()
+                    val stillActionable = currentWearRows.any { row ->
                         row.groupUuid == command.groupUuid &&
                                 row.scheduleTimeUuid == command.scheduleTimeUuid &&
                                 row.scheduledAt == scheduledAt &&
@@ -102,17 +106,20 @@ class GooglePlayWearListenerService : WearableListenerService() {
                         entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
                         return@launch
                     }
-                    entryPoint.medicationReminderActionHandler().logNow(
-                        slots = listOf(
-                            MedicationReminderSlot(
-                                groupUuid = groupUuid,
-                                scheduledAt = scheduledAt,
-                                scheduleTimeUuid = scheduleTimeUuid,
-                            )
-                        ),
-                        logTargets = null,
-                        notificationTag = null,
+                    val slot = MedicationReminderSlot(
+                        groupUuid = groupUuid,
+                        scheduledAt = scheduledAt,
+                        scheduleTimeUuid = scheduleTimeUuid,
                     )
+                    if (messageEvent.path == WEAR_SKIP_DOSE_PATH) {
+                        entryPoint.medicationSkipActionHandler().skip(slot)
+                    } else {
+                        entryPoint.medicationReminderActionHandler().logNow(
+                            slots = listOf(slot),
+                            logTargets = null,
+                            notificationTag = null,
+                        )
+                    }
                     entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
                 }
             }

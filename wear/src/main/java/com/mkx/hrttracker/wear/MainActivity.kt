@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -44,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mkx.hrttracker.wear.protocol.WearDoseStatus
 import com.mkx.hrttracker.wear.protocol.WearEstradiolSnapshot
+import com.mkx.hrttracker.wear.protocol.WearRecentDose
 import kotlinx.coroutines.delay
+import java.time.LocalDateTime
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,7 +61,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        WearSyncManager.requestSnapshot(this)
+        WearSyncManager.requestSnapshotIfStale(
+            context = this,
+            snapshotGeneratedAtEpochMillis = WearSnapshotStore.read(this)?.generatedAtEpochMillis,
+        )
     }
 }
 
@@ -69,10 +75,8 @@ private fun FeatherlineWearScreen() {
         WearSnapshotStore.observe(context)
     }.collectAsState(initial = WearSnapshotStore.read(context))
     var feedback by remember { mutableStateOf<WearFeedback?>(null) }
-
-    LaunchedEffect(Unit) {
-        WearSyncManager.requestSnapshot(context)
-    }
+    var feedbackSlot by remember { mutableStateOf<WearDoseSlot?>(null) }
+    var locallyHandledTokens by remember { mutableStateOf(emptySet<String>()) }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         val current = snapshot
@@ -81,16 +85,30 @@ private fun FeatherlineWearScreen() {
             return@Surface
         }
 
-        val todaySlots = current.todayDoseSlots()
-        val nextSlot = current.nextActionableSlot()
-        val logSlot: (WearDoseSlot) -> Unit = { slot ->
+        val basePlanSlots = current.nextPlanSlots(
+            limit = 5,
+            excludedActionTokens = locallyHandledTokens,
+        )
+        val planSlots = feedbackSlot
+            ?.takeIf { feedback is WearFeedback.Sending || feedback is WearFeedback.Sent }
+            ?.let { pending ->
+                listOf(pending) +
+                        basePlanSlots.filter { it.actionToken != pending.actionToken }.take(4)
+            }
+            ?: basePlanSlots
+        val sendAction: (WearDoseSlot, WearAction) -> Unit = { slot, action ->
+            feedbackSlot = slot
             feedback = WearFeedback.Sending(slot.actionToken)
-            WearSyncManager.logDose(context, slot) { sent ->
+            val onComplete: (Boolean) -> Unit = { sent ->
                 feedback = if (sent) {
                     WearFeedback.Sent(slot.actionToken)
                 } else {
                     WearFeedback.Failed(slot.actionToken)
                 }
+            }
+            when (action) {
+                WearAction.LOG -> WearSyncManager.logDose(context, slot, onComplete)
+                WearAction.SKIP -> WearSyncManager.skipDose(context, slot, onComplete)
             }
         }
         LazyColumn(
@@ -127,25 +145,20 @@ private fun FeatherlineWearScreen() {
                 }
             }
 
-            if (nextSlot != null) {
+            current.recentDose?.let { recentDose ->
                 item {
-                    WearSectionTitle(stringResource(R.string.wear_next_dose))
+                    WearSectionTitle(stringResource(R.string.wear_last_record))
                 }
                 item {
-                    WearDoseCard(
-                        slot = nextSlot,
-                        feedback = feedback,
-                        showQuickLog = true,
-                        onLog = { logSlot(nextSlot) },
-                    )
+                    WearRecentDoseCard(recentDose)
                 }
             }
 
             item {
-                WearSectionTitle(stringResource(R.string.wear_today_plan))
+                WearSectionTitle(stringResource(R.string.wear_next_five))
             }
 
-            if (todaySlots.isEmpty()) {
+            if (planSlots.isEmpty()) {
                 item {
                     Text(
                         text = stringResource(R.string.wear_all_done),
@@ -156,8 +169,21 @@ private fun FeatherlineWearScreen() {
                     )
                 }
             } else {
-                items(todaySlots, key = WearDoseSlot::actionToken) { slot ->
-                    WearPlanRow(slot)
+                itemsIndexed(planSlots, key = { _, slot -> slot.actionToken }) { index, slot ->
+                    if (index == 0) {
+                        WearDoseCard(
+                            slot = slot,
+                            anchorDateEpochDay = current.anchorDateEpochDay,
+                            feedback = feedback,
+                            onLog = { sendAction(slot, WearAction.LOG) },
+                            onSkip = { sendAction(slot, WearAction.SKIP) },
+                        )
+                    } else {
+                        WearPlanRow(
+                            slot = slot,
+                            anchorDateEpochDay = current.anchorDateEpochDay,
+                        )
+                    }
                 }
             }
 
@@ -179,13 +205,16 @@ private fun FeatherlineWearScreen() {
     }
 
     LaunchedEffect(feedback) {
-        if (feedback is WearFeedback.Sent) {
-            delay(900)
+        val sentFeedback = feedback as? WearFeedback.Sent
+        if (sentFeedback != null) {
+            delay(3_000)
+            locallyHandledTokens = locallyHandledTokens + sentFeedback.actionToken
             WearSyncManager.requestSnapshot(context)
-            delay(1_100)
+            feedbackSlot = null
             feedback = null
         } else if (feedback is WearFeedback.Failed) {
             delay(2_000)
+            feedbackSlot = null
             feedback = null
         }
     }
@@ -222,11 +251,12 @@ private fun EmptyWearState() {
 @Composable
 private fun WearDoseCard(
     slot: WearDoseSlot,
+    anchorDateEpochDay: Long,
     feedback: WearFeedback?,
-    showQuickLog: Boolean,
     onLog: () -> Unit,
+    onSkip: () -> Unit,
 ) {
-    val isLoggable = showQuickLog && slot.isQuickLoggable()
+    val isLoggable = slot.isQuickLoggable()
     val isThisSlot = feedback?.actionToken == slot.actionToken
     Card(
         colors = CardDefaults.cardColors(
@@ -253,24 +283,15 @@ private fun WearDoseCard(
                 lineHeight = 15.sp,
             )
             Text(
-                text = "${slot.scheduledTimeText()} · ${statusText(slot.status)}",
+                text = "${slot.scheduledDateTimeText(anchorDateEpochDay)} · ${statusText(slot.status)}",
                 modifier = Modifier.padding(top = 4.dp),
                 color = statusColor(slot.status),
                 fontWeight = FontWeight.Medium,
                 fontSize = 11.sp,
             )
             if (isLoggable) {
-                Button(
-                    onClick = onLog,
-                    enabled = !isThisSlot || feedback is WearFeedback.Failed,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                    ),
-                    contentPadding = PaddingValues(vertical = 7.dp),
-                ) {
+                val actionEnabled = !isThisSlot || feedback is WearFeedback.Failed
+                if (isThisSlot && feedback !is WearFeedback.Failed) {
                     Text(
                         text = when {
                             isThisSlot && feedback is WearFeedback.Sending ->
@@ -284,10 +305,83 @@ private fun WearDoseCard(
 
                             else -> stringResource(R.string.wear_log)
                         },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp, bottom = 6.dp),
+                        textAlign = TextAlign.Center,
                         fontSize = 12.sp,
                     )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Button(
+                            onClick = onLog,
+                            enabled = actionEnabled,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                            ),
+                            contentPadding = PaddingValues(vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wear_log),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onSkip,
+                            enabled = actionEnabled,
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.wear_skip),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun WearRecentDoseCard(recentDose: WearRecentDose) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = recentDose.groupName,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 13.sp,
+            )
+            if (recentDose.medicationSummary.isNotBlank()) {
+                Text(
+                    text = recentDose.medicationSummary,
+                    modifier = Modifier.padding(top = 2.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                )
+            }
+            Text(
+                text = formatWearDateTime(recentDose.recordedAt),
+                modifier = Modifier.padding(top = 3.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 10.sp,
+            )
         }
     }
 }
@@ -354,10 +448,34 @@ private fun WearConcentrationChart(
             strokeWidth = 1.dp.toPx(),
         )
         val path = Path()
-        normalized.forEachIndexed { index, value ->
-            val x = size.width * index / normalized.lastIndex
-            val y = size.height - value * size.height
-            if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        val points = normalized.mapIndexed { index, value ->
+            androidx.compose.ui.geometry.Offset(
+                x = size.width * index / normalized.lastIndex,
+                y = size.height - value * size.height,
+            )
+        }
+        path.moveTo(points.first().x, points.first().y)
+        for (index in 0 until points.lastIndex) {
+            val previous = points[(index - 1).coerceAtLeast(0)]
+            val start = points[index]
+            val end = points[index + 1]
+            val next = points[(index + 2).coerceAtMost(points.lastIndex)]
+            val control1 = androidx.compose.ui.geometry.Offset(
+                x = start.x + (end.x - previous.x) / 6f,
+                y = (start.y + (end.y - previous.y) / 6f).coerceIn(0f, size.height),
+            )
+            val control2 = androidx.compose.ui.geometry.Offset(
+                x = end.x - (next.x - start.x) / 6f,
+                y = (end.y - (next.y - start.y) / 6f).coerceIn(0f, size.height),
+            )
+            path.cubicTo(
+                control1.x,
+                control1.y,
+                control2.x,
+                control2.y,
+                end.x,
+                end.y,
+            )
         }
         drawPath(
             path = path,
@@ -380,7 +498,10 @@ private fun WearConcentrationChart(
 }
 
 @Composable
-private fun WearPlanRow(slot: WearDoseSlot) {
+private fun WearPlanRow(
+    slot: WearDoseSlot,
+    anchorDateEpochDay: Long,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -390,7 +511,7 @@ private fun WearPlanRow(slot: WearDoseSlot) {
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
-                text = "${slot.scheduledTimeText()} · ${slot.groupName}",
+                text = "${slot.scheduledDateTimeText(anchorDateEpochDay)} · ${slot.groupName}",
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 13.sp,
             )
@@ -450,6 +571,18 @@ private sealed interface WearFeedback {
     data class Sent(override val actionToken: String) : WearFeedback
     data class Failed(override val actionToken: String) : WearFeedback
 }
+
+private enum class WearAction { LOG, SKIP }
+
+private fun formatWearDateTime(value: String): String =
+    runCatching {
+        val dateTime = LocalDateTime.parse(value)
+        "%02d-%02d %s".format(
+            dateTime.monthValue,
+            dateTime.dayOfMonth,
+            dateTime.toLocalTime().toString().take(5),
+        )
+    }.getOrDefault(value)
 
 private val featherlineWearColorScheme = darkColorScheme(
     primary = Color(0xFFB9C3FF),

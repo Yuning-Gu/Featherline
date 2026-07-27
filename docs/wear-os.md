@@ -2,15 +2,16 @@
 
 The `:wear` module is a paired companion, not a second medication database. It
 shows the phone's widget-derived schedule and estimated estradiol projection,
-exposes a next-dose Tile, and sends explicit quick-log requests back to the
-phone.
+exposes a next-dose Tile, and sends explicit quick-log or skip requests back
+to the phone.
 
 ## Trust boundary
 
 - Room + SQLCipher on the phone remains the only source of truth.
 - The phone sends only display-ready scheduled-dose rows and a bounded
   estradiol projection: group and schedule identifiers, scheduled time,
-  completion status, localized display text, the current estimated value, and
+  completion status, localized display text, the most recent dose, the next
+  five planned slots across day boundaries, the current estimated value, and
   25 curve samples at two-hour intervals covering the previous 48 hours.
 - If “Hide medication details” is enabled, medicine, route, and dose text are
   blanked before the payload leaves the phone.
@@ -23,34 +24,48 @@ phone.
 
 ## Transport
 
-`wear-protocol` owns the bounded binary codec and the three Data Layer paths:
+`wear-protocol` owns the bounded binary codec and the four Data Layer paths:
 
 - `/featherline/dose-snapshot` — phone-to-watch cached display snapshot.
 - `/featherline/request-dose-snapshot` — watch-to-phone refresh request.
 - `/featherline/log-dose` — watch-to-phone scheduled-slot quick log.
+- `/featherline/skip-dose` — watch-to-phone scheduled-slot skip.
 
 Only the phone's `play` flavor registers `GooglePlayWearListenerService` and
 binds `GooglePlayWearSnapshotSink`. The other distribution flavors inject an
 empty sink set and contain no Play Services Wearable dependency.
 
-## Quick-log validation
+## Action validation
 
 The watch command contains a group UUID, optional schedule-time UUID, and ISO
 local scheduled time. The phone parses each field strictly, then calls
-`MedicationReminderActionHandler.logNow`. That existing path reloads current
+`MedicationReminderActionHandler.logNow` for a log action or
+`MedicationSkipActionHandler.skip` for a skip action. Logging reloads current
 groups and logs, computes only missing entries, deducts stock, clears snoozes,
-reschedules reminders, and rebuilds snapshots. Due, overdue, and the displayed
-next upcoming slot can be logged. A stale or repeated Tile tap therefore
-cannot bypass the normal slot-level deduplication.
+reschedules reminders, and rebuilds snapshots. Skipping stores the exact
+scheduled slot on the phone for 14 days, clears its snooze, reschedules the
+group, and excludes the slot from subsequent reminder and Wear snapshots.
+Due, overdue, and the displayed next upcoming slot can be acted on. A stale
+or repeated Tile tap therefore cannot bypass slot validation.
 
 ## Surfaces
 
-- `MainActivity` shows the current estimated estradiol value, a 48-hour curve,
-  today's grouped schedule and completion state, and the next actionable dose
-  with a quick-log button.
+- `MainActivity` shows the current estimated estradiol value, a smooth
+  48-hour curve, the most recent dose record, and the next five planned slots,
+  with quick-log and skip actions on the first actionable slot.
 - `FeatherlineTileService` shows the current estimated estradiol value and the
-  next actionable slot, with a one-tap quick-log action for due, overdue, or
-  upcoming entries.
+  next actionable slot, with one-tap quick-log and skip actions for due,
+  overdue, or upcoming entries. It shows local sync feedback for three seconds
+  before advancing to the following slot.
+
+## Refresh and battery policy
+
+Rendering the app or Tile does not unconditionally wake the phone. The watch
+requests a snapshot only when its cache is missing or older than 30 minutes,
+with a 30-second retry interval for an empty cache and a five-minute retry
+interval for stale data. The Tile also declares a 30-minute freshness interval.
+Explicit log or skip actions remain immediate and request a fresh snapshot
+after their three-second local feedback window.
 
 ## Development validation
 
