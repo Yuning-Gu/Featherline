@@ -5,8 +5,11 @@ import com.google.android.gms.wearable.Wearable
 import com.mkx.hrttracker.wear.protocol.WEAR_LOG_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_REQUEST_SNAPSHOT_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_SKIP_DOSE_PATH
+import com.mkx.hrttracker.wear.protocol.WEAR_UNDO_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WearLogDoseCommand
 import com.mkx.hrttracker.wear.protocol.WearProtocolCodec
+import com.mkx.hrttracker.wear.protocol.WearRecentDose
+import com.mkx.hrttracker.wear.protocol.WearUndoDoseCommand
 import java.util.UUID
 
 object WearSyncManager {
@@ -70,6 +73,24 @@ object WearSyncManager {
             )
         )
         sendDoseAction(context, WEAR_SKIP_DOSE_PATH, payload, onComplete)
+    }
+
+    fun undoDose(
+        context: Context,
+        recentDose: WearRecentDose,
+        onComplete: (Boolean) -> Unit = {},
+    ) {
+        if (recentDose.entryUuids.isEmpty()) {
+            onComplete(false)
+            return
+        }
+        val payload = WearProtocolCodec.encodeUndoDoseCommand(
+            WearUndoDoseCommand(
+                requestId = UUID.randomUUID().toString(),
+                entryUuids = recentDose.entryUuids,
+            )
+        )
+        sendDoseAction(context, WEAR_UNDO_DOSE_PATH, payload, onComplete)
     }
 
     private fun sendDoseAction(

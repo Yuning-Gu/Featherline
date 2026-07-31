@@ -22,6 +22,7 @@
     <string name="wear_next_dose">Next dose</string>
     <string name="wear_today_plan">Today\'s plan</string>
     <string name="wear_last_record">Last dose record</string>
+    <string name="wear_undo_record">Undo this record</string>
     <string name="wear_next_five">Next five doses</string>
     <string name="wear_estimate_disclaimer">Estimate only — not a laboratory result or medical advice.</string>
 </resources>

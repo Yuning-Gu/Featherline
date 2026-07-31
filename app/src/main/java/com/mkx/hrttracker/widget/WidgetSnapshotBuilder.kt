@@ -170,6 +170,21 @@ internal fun buildWidgetSnapshotRecord(
                 )
             }
         }
+    val recentWearDoseEntryUuids = recentWearDose?.let { row ->
+        val recentEntry = visibleEntries.firstOrNull { entry ->
+            entry.uuid.toString() == row.entryUuid
+        } ?: return@let emptyList()
+        val sourceGroupUuid = recentEntry.sourceGroupUuid ?: return@let emptyList()
+        val scheduledFor = recentEntry.scheduledFor ?: return@let emptyList()
+        visibleEntries
+            .filter { entry ->
+                entry.sourceGroupUuid == sourceGroupUuid &&
+                        entry.scheduleTimeUuid == recentEntry.scheduleTimeUuid &&
+                        entry.scheduledFor == scheduledFor
+            }
+            .map { entry -> entry.uuid.toString() }
+            .distinct()
+    }.orEmpty()
 
     return WidgetSnapshotRecord(
         schemaVersion = WIDGET_SNAPSHOT_SCHEMA_VERSION,
@@ -187,6 +202,7 @@ internal fun buildWidgetSnapshotRecord(
         pkProjection = homeSnapshot.widgetPkProjection?.toWidgetRecord(),
         wearDoseRows = wearDoseRows,
         wearRecentDose = recentWearDose,
+        wearRecentDoseEntryUuids = recentWearDoseEntryUuids,
     )
 }
 

@@ -234,6 +234,10 @@ class WidgetSnapshotBuilderTest {
         requireNotNull(snapshot.wearRecentDose)
         assertEquals("Morning group", snapshot.wearRecentDose.groupName)
         assertEquals(now.toLocalDate().atTime(8, 4), snapshot.wearRecentDose.scheduledAt)
+        assertEquals(
+            listOf(logged.uuid.toString()),
+            snapshot.wearRecentDoseEntryUuids,
+        )
     }
 
     @Test

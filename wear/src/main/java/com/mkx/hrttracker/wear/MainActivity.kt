@@ -61,10 +61,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        WearSyncManager.requestSnapshotIfStale(
-            context = this,
-            snapshotGeneratedAtEpochMillis = WearSnapshotStore.read(this)?.generatedAtEpochMillis,
-        )
+        // Opening the app is an explicit foreground action, so ask for the phone's
+        // authoritative state even when the cached snapshot is younger than the
+        // background staleness window. This keeps cross-day plans and phone-side
+        // deletions current without adding a periodic battery cost.
+        WearSyncManager.requestSnapshot(this)
     }
 }
 
@@ -77,12 +78,30 @@ private fun FeatherlineWearScreen() {
     var feedback by remember { mutableStateOf<WearFeedback?>(null) }
     var feedbackSlot by remember { mutableStateOf<WearDoseSlot?>(null) }
     var locallyHandledTokens by remember { mutableStateOf(emptySet<String>()) }
+    var undoFeedback by remember { mutableStateOf<WearUndoFeedback?>(null) }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         val current = snapshot
         if (current == null) {
             EmptyWearState()
             return@Surface
+        }
+
+        LaunchedEffect(current.generatedAtEpochMillis) {
+            // A phone-built snapshot is authoritative. In particular, if a record was
+            // deleted on the phone, its restored plan slot must not remain hidden by a
+            // token that this process optimistically handled earlier.
+            locallyHandledTokens = emptySet()
+            if (feedbackSlot != null) {
+                // Whether the phone accepted the action or returned an unchanged plan,
+                // this newer snapshot is the source of truth. An unchanged slot remains
+                // retryable instead of being hidden by a delivered-but-unprocessed message.
+                feedbackSlot = null
+                feedback = null
+            }
+            if (undoFeedback is WearUndoFeedback.Sent) {
+                undoFeedback = null
+            }
         }
 
         val basePlanSlots = current.nextPlanSlots(
@@ -150,7 +169,21 @@ private fun FeatherlineWearScreen() {
                     WearSectionTitle(stringResource(R.string.wear_last_record))
                 }
                 item {
-                    WearRecentDoseCard(recentDose)
+                    WearRecentDoseCard(
+                        recentDose = recentDose,
+                        undoFeedback = undoFeedback,
+                        onUndo = {
+                            undoFeedback = WearUndoFeedback.Sending
+                            WearSyncManager.undoDose(context, recentDose) { sent ->
+                                undoFeedback = if (sent) {
+                                    WearUndoFeedback.Sent
+                                } else {
+                                    WearUndoFeedback.Failed
+                                }
+                                if (sent) WearSyncManager.requestSnapshot(context)
+                            }
+                        },
+                    )
                 }
             }
 
@@ -207,7 +240,7 @@ private fun FeatherlineWearScreen() {
     LaunchedEffect(feedback) {
         val sentFeedback = feedback as? WearFeedback.Sent
         if (sentFeedback != null) {
-            delay(3_000)
+            delay(ACTION_FEEDBACK_MILLIS)
             locallyHandledTokens = locallyHandledTokens + sentFeedback.actionToken
             WearSyncManager.requestSnapshot(context)
             feedbackSlot = null
@@ -216,6 +249,20 @@ private fun FeatherlineWearScreen() {
             delay(2_000)
             feedbackSlot = null
             feedback = null
+        }
+    }
+
+    LaunchedEffect(undoFeedback) {
+        when (undoFeedback) {
+            WearUndoFeedback.Sent -> {
+                delay(ACTION_FEEDBACK_MILLIS)
+                WearSyncManager.requestSnapshot(context)
+            }
+            WearUndoFeedback.Failed -> {
+                delay(2_000)
+                undoFeedback = null
+            }
+            else -> Unit
         }
     }
 }
@@ -353,7 +400,11 @@ private fun WearDoseCard(
 }
 
 @Composable
-private fun WearRecentDoseCard(recentDose: WearRecentDose) {
+private fun WearRecentDoseCard(
+    recentDose: WearRecentDose,
+    undoFeedback: WearUndoFeedback?,
+    onUndo: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -382,6 +433,27 @@ private fun WearRecentDoseCard(recentDose: WearRecentDose) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 10.sp,
             )
+            if (recentDose.entryUuids.isNotEmpty()) {
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = undoFeedback == null || undoFeedback is WearUndoFeedback.Failed,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                    contentPadding = PaddingValues(vertical = 6.dp),
+                ) {
+                    Text(
+                        text = when (undoFeedback) {
+                            WearUndoFeedback.Sending -> stringResource(R.string.wear_syncing)
+                            WearUndoFeedback.Sent -> stringResource(R.string.wear_sent)
+                            WearUndoFeedback.Failed -> stringResource(R.string.wear_no_phone)
+                            null -> stringResource(R.string.wear_undo_record)
+                        },
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }
@@ -574,6 +646,12 @@ private sealed interface WearFeedback {
 
 private enum class WearAction { LOG, SKIP }
 
+private sealed interface WearUndoFeedback {
+    data object Sending : WearUndoFeedback
+    data object Sent : WearUndoFeedback
+    data object Failed : WearUndoFeedback
+}
+
 private fun formatWearDateTime(value: String): String =
     runCatching {
         val dateTime = LocalDateTime.parse(value)
@@ -583,6 +661,8 @@ private fun formatWearDateTime(value: String): String =
             dateTime.toLocalTime().toString().take(5),
         )
     }.getOrDefault(value)
+
+private const val ACTION_FEEDBACK_MILLIS = 1_500L
 
 private val featherlineWearColorScheme = darkColorScheme(
     primary = Color(0xFFB9C3FF),

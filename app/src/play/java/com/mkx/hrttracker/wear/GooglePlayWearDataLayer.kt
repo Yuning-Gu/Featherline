@@ -11,6 +11,7 @@ import com.mkx.hrttracker.wear.protocol.WEAR_PAYLOAD_KEY
 import com.mkx.hrttracker.wear.protocol.WEAR_REQUEST_SNAPSHOT_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_SKIP_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_SNAPSHOT_PATH
+import com.mkx.hrttracker.wear.protocol.WEAR_UNDO_DOSE_PATH
 import com.mkx.hrttracker.wear.protocol.WEAR_UPDATED_AT_KEY
 import com.mkx.hrttracker.wear.protocol.WearDoseSnapshot
 import com.mkx.hrttracker.wear.protocol.WearProtocolCodec
@@ -120,6 +121,32 @@ class GooglePlayWearListenerService : WearableListenerService() {
                             notificationTag = null,
                         )
                     }
+                    entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
+                }
+            }
+
+            WEAR_UNDO_DOSE_PATH -> {
+                val command = runCatching {
+                    WearProtocolCodec.decodeUndoDoseCommand(messageEvent.data)
+                }.getOrNull() ?: return
+                val entryUuids = command.entryUuids
+                    .mapNotNull { value -> runCatching { UUID.fromString(value) }.getOrNull() }
+                if (entryUuids.size != command.entryUuids.size) return
+
+                entryPoint.appScope().launch {
+                    val currentSnapshot = entryPoint.widgetSnapshotStore().readSnapshot()
+                    val currentUndoEntries = currentSnapshot
+                        ?.wearRecentDoseEntryUuids
+                        .orEmpty()
+                        .toSet()
+                    if (currentUndoEntries.isEmpty() ||
+                        currentUndoEntries != command.entryUuids.toSet()
+                    ) {
+                        entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
+                        return@launch
+                    }
+                    entryPoint.medicationLogRepository().deleteEntries(entryUuids)
+                    runCatching { entryPoint.medicationReminderScheduler().rescheduleAll() }
                     entryPoint.widgetSnapshotRepository().refreshWidgetSnapshot()
                 }
             }

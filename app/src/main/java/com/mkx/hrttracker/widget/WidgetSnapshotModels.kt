@@ -94,4 +94,5 @@ data class WidgetSnapshotRecord(
     val pkProjection: WidgetPkProjectionRecord?,
     val wearDoseRows: List<WidgetDoseRow> = emptyList(),
     val wearRecentDose: WidgetDoseRow? = null,
+    val wearRecentDoseEntryUuids: List<String> = emptyList(),
 )

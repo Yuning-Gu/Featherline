@@ -22,6 +22,7 @@
     <string name="wear_next_dose">下一次用药</string>
     <string name="wear_today_plan">今日服药计划</string>
     <string name="wear_last_record">上一次服药记录</string>
+    <string name="wear_undo_record">撤销此次记录</string>
     <string name="wear_next_five">下面五项计划</string>
     <string name="wear_estimate_disclaimer">仅为模型估算，并非化验结果或医疗建议。</string>
 </resources>

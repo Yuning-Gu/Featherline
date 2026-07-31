@@ -29,6 +29,7 @@ internal object WidgetSnapshotCodec {
             stream.writeList(record.wearDoseRows) { writeDoseRow(it) }
             stream.writeBoolean(record.wearRecentDose != null)
             record.wearRecentDose?.let { stream.writeDoseRow(it) }
+            stream.writeList(record.wearRecentDoseEntryUuids) { writeString(it) }
         }
         return out.toByteArray()
     }
@@ -55,6 +56,7 @@ internal object WidgetSnapshotCodec {
                 pkProjection = stream.readPkProjection(),
                 wearDoseRows = stream.readList { readDoseRow() },
                 wearRecentDose = if (stream.readBoolean()) stream.readDoseRow() else null,
+                wearRecentDoseEntryUuids = stream.readList { readString() },
             )
         }
     }
@@ -190,5 +192,5 @@ internal object WidgetSnapshotCodec {
     }
 }
 
-private const val WIDGET_SNAPSHOT_CODEC_VERSION = 16
+private const val WIDGET_SNAPSHOT_CODEC_VERSION = 17
 private const val BYTE_MASK = 0xff

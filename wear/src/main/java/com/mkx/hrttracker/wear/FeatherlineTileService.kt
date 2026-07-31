@@ -61,7 +61,11 @@ class FeatherlineTileService : TileService() {
         }
 
         val now = System.currentTimeMillis()
-        val feedback = recentTileAction(this, now)
+        val feedback = recentTileAction(
+            context = this,
+            nowEpochMillis = now,
+            snapshotGeneratedAtEpochMillis = snapshot?.generatedAtEpochMillis,
+        )
         val excludedTokens = feedback
             ?.takeIf { now - it.sentAtEpochMillis <= LOCAL_ACTION_RETENTION_MILLIS }
             ?.let { setOf(it.actionToken) }
@@ -295,10 +299,18 @@ private fun markTileAction(
 private fun recentTileAction(
     context: Context,
     nowEpochMillis: Long,
+    snapshotGeneratedAtEpochMillis: Long?,
 ): TileActionFeedback? {
     val preferences = context.getSharedPreferences(TILE_PREFERENCES, Context.MODE_PRIVATE)
     val sentAt = preferences.getLong(KEY_SENT_AT, 0L)
     if (nowEpochMillis - sentAt > LOCAL_ACTION_RETENTION_MILLIS) return null
+    if (snapshotGeneratedAtEpochMillis != null &&
+        snapshotGeneratedAtEpochMillis >= sentAt &&
+        nowEpochMillis - sentAt >= ACTION_FEEDBACK_MILLIS
+    ) {
+        preferences.edit().clear().apply()
+        return null
+    }
     val token = preferences.getString(KEY_SENT_TOKEN, null) ?: return null
     val action = preferences.getString(KEY_SENT_ACTION, null)
         ?.let(TileDoseAction::fromStorageValue)
@@ -320,7 +332,7 @@ private fun recentTileAction(
     return TileActionFeedback(slot, action, sentAt)
 }
 
-private const val TILE_RESOURCE_VERSION = "2"
+private const val TILE_RESOURCE_VERSION = "3"
 private const val TILE_PREFERENCES = "featherline_tile"
 private const val KEY_SENT_TOKEN = "sent_token"
 private const val KEY_SENT_ACTION = "sent_action"
@@ -331,6 +343,6 @@ private const val KEY_SENT_GROUP_NAME = "sent_group_name"
 private const val KEY_SENT_MEDICATION_SUMMARY = "sent_medication_summary"
 private const val KEY_SENT_STATUS = "sent_status"
 private const val KEY_SENT_AT = "sent_at"
-private const val ACTION_FEEDBACK_MILLIS = 3_000L
+private const val ACTION_FEEDBACK_MILLIS = 1_500L
 private const val LOCAL_ACTION_RETENTION_MILLIS = 15 * 60 * 1_000L
 private const val TILE_FRESHNESS_MILLIS = 30 * 60 * 1_000L

@@ -72,6 +72,7 @@ fun WidgetSnapshotRecord.toWearDoseSnapshot(
                     .joinToString(" · ")
             },
             recordedAt = row.scheduledAt.toString(),
+            entryUuids = wearRecentDoseEntryUuids,
         )
     },
 )
