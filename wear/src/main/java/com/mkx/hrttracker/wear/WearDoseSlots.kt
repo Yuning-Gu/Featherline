@@ -48,12 +48,25 @@ fun WearDoseSnapshot.todayDoseSlots(): List<WearDoseSlot> {
     }
 }
 
-fun WearDoseSnapshot.nextActionableSlot(): WearDoseSlot? {
-    val slots = doseSlots()
+fun WearDoseSnapshot.nextActionableSlot(
+    excludedActionTokens: Set<String> = emptySet(),
+): WearDoseSlot? {
+    val slots = doseSlots().filter { it.actionToken !in excludedActionTokens }
     return slots.firstOrNull { it.status == WearDoseStatus.DUE_SOON }
         ?: slots.lastOrNull { it.status == WearDoseStatus.OVERDUE }
         ?: slots.firstOrNull { it.status == WearDoseStatus.UPCOMING }
 }
+
+fun WearDoseSnapshot.nextPlanSlots(
+    limit: Int = 5,
+    excludedActionTokens: Set<String> = emptySet(),
+): List<WearDoseSlot> =
+    doseSlots()
+        .filter { slot ->
+            slot.actionToken !in excludedActionTokens && slot.isQuickLoggable()
+        }
+        .sortedBy(WearDoseSlot::scheduledAt)
+        .take(limit)
 
 fun WearDoseSnapshot.findSlot(actionToken: String): WearDoseSlot? =
     doseSlots().firstOrNull { it.actionToken == actionToken }
@@ -66,6 +79,20 @@ fun WearDoseSlot.isQuickLoggable(): Boolean =
 fun WearDoseSlot.scheduledTimeText(): String =
     runCatching {
         LocalDateTime.parse(scheduledAt).toLocalTime().toString().take(5)
+    }.getOrDefault(scheduledAt)
+
+fun WearDoseSlot.scheduledDateTimeText(anchorDateEpochDay: Long): String =
+    runCatching {
+        val scheduled = LocalDateTime.parse(scheduledAt)
+        if (scheduled.toLocalDate().toEpochDay() == anchorDateEpochDay) {
+            scheduled.toLocalTime().toString().take(5)
+        } else {
+            "%02d-%02d %s".format(
+                scheduled.monthValue,
+                scheduled.dayOfMonth,
+                scheduled.toLocalTime().toString().take(5),
+            )
+        }
     }.getOrDefault(scheduledAt)
 
 fun WearEstradiolSnapshot.normalizedSamples(): List<Float> {

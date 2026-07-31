@@ -75,6 +75,36 @@ class WearDoseSlotsTest {
     }
 
     @Test
+    fun nextPlanSlots_excludesHandledTokenAndKeepsCrossDayOrder() {
+        val snapshot = snapshot(
+            row(
+                "First",
+                "1 mg",
+                WearDoseStatus.DUE_SOON,
+                scheduledAt = "2026-07-26T20:00",
+                groupUuid = "first",
+            ),
+            row(
+                "Second",
+                "2 mg",
+                WearDoseStatus.UPCOMING,
+                scheduledAt = "2026-07-27T08:00",
+                groupUuid = "second",
+            ),
+            anchorDateEpochDay = LocalDate.of(2026, 7, 26).toEpochDay(),
+        )
+        val handledToken = snapshot.doseSlots().first().actionToken
+
+        val remaining = snapshot.nextPlanSlots(excludedActionTokens = setOf(handledToken))
+
+        assertEquals(listOf("second"), remaining.map(WearDoseSlot::groupUuid))
+        assertEquals(
+            "07-27 08:00",
+            remaining.single().scheduledDateTimeText(snapshot.anchorDateEpochDay),
+        )
+    }
+
+    @Test
     fun normalizedSamples_handlesChangingAndFlatCurves() {
         val changing = WearEstradiolSnapshot(
             currentValueText = "30",

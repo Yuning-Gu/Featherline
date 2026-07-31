@@ -8,6 +8,7 @@ import com.mkx.hrttracker.wear.protocol.WearEstradiolSnapshot
 import com.mkx.hrttracker.wear.protocol.WearDoseRow
 import com.mkx.hrttracker.wear.protocol.WearDoseSnapshot
 import com.mkx.hrttracker.wear.protocol.WearDoseStatus
+import com.mkx.hrttracker.wear.protocol.WearRecentDose
 import com.mkx.hrttracker.widget.WidgetPkProjectionRecord
 import com.mkx.hrttracker.widget.WidgetDoseStatus
 import com.mkx.hrttracker.widget.WidgetSnapshotRecord
@@ -33,7 +34,7 @@ fun WidgetSnapshotRecord.toWearDoseSnapshot(
     totalCount = totalCount,
     hideMedicationDetails = hideMedicationDetails,
     appLanguageTag = appLanguageTag,
-    rows = doseRows
+    rows = wearDoseRows.ifEmpty { doseRows }
         .filter { row -> row.groupUuid != null && !row.isManualRecord }
         .take(MAX_WEAR_ROWS)
         .map { row ->
@@ -60,6 +61,19 @@ fun WidgetSnapshotRecord.toWearDoseSnapshot(
         generatedAtEpochMillis = generatedAtEpochMillis,
         displayUnit = BloodUnitKey.fromStorageValue(e2DisplayUnit) ?: BloodUnitKey.PG_ML,
     ),
+    recentDose = wearRecentDose?.let { row ->
+        WearRecentDose(
+            groupName = row.groupName,
+            medicationSummary = if (hideMedicationDetails) {
+                ""
+            } else {
+                listOf(row.medicationName, row.doseText, row.routeLabel)
+                    .filter(String::isNotBlank)
+                    .joinToString(" · ")
+            },
+            recordedAt = row.scheduledAt.toString(),
+        )
+    },
 )
 
 private fun WidgetPkProjectionRecord.toWearEstradiolSnapshot(

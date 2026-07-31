@@ -6,6 +6,7 @@ import com.mkx.hrttracker.data.repository.HomeSnapshotRecord
 import com.mkx.hrttracker.data.repository.HomeSnapshotRepository
 import com.mkx.hrttracker.data.repository.SettingsRepository
 import com.mkx.hrttracker.model.settings.SettingsState
+import com.mkx.hrttracker.reminder.SkippedDoseStore
 import com.mkx.hrttracker.util.AppDiagnosticsLogger
 import com.mkx.hrttracker.util.localizedShortTimeFormatter
 import com.mkx.hrttracker.util.uses24HourTimeFormat
@@ -25,6 +26,7 @@ class WidgetSnapshotRepository @Inject constructor(
     private val settingsRepository: SettingsRepository,
     private val widgetSnapshotStore: WidgetSnapshotStore,
     private val wearSnapshotSinks: Set<@JvmSuppressWildcards WearSnapshotSink>,
+    private val skippedDoseStore: SkippedDoseStore,
     private val diagnosticsLogger: AppDiagnosticsLogger = AppDiagnosticsLogger(),
 ) {
     suspend fun refreshWidgetSnapshot(now: LocalDateTime = LocalDateTime.now()) {
@@ -66,6 +68,7 @@ class WidgetSnapshotRepository @Inject constructor(
             now = now,
             zoneId = zoneId,
             timeFormatter = timeFormatter,
+            skippedSlots = skippedDoseStore.getSkippedSlots(now),
         )
         widgetSnapshotStore.writeSnapshot(widgetSnapshot)
         pushHrtWidgets(context, widgetSnapshot)
