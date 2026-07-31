@@ -15,4 +15,10 @@
     <string name="wear_status_overdue">已过时间</string>
     <string name="wear_status_upcoming">稍后</string>
     <string name="wear_status_logged_outside">已在时间窗外记录</string>
+    <string name="wear_estimated_e2">估算雌二醇浓度</string>
+    <string name="wear_48_hours_ago">48 小时前</string>
+    <string name="wear_now">现在</string>
+    <string name="wear_next_dose">下一次用药</string>
+    <string name="wear_today_plan">今日服药计划</string>
+    <string name="wear_estimate_disclaimer">仅为模型估算，并非化验结果或医疗建议。</string>
 </resources>

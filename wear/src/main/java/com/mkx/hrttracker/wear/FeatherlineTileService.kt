@@ -22,7 +22,6 @@ import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders.Tile
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.Futures
-import com.mkx.hrttracker.wear.protocol.WearDoseStatus
 
 private val SELECTED_SLOT_KEY = stringAppDataKey("selected_slot")
 
@@ -42,7 +41,7 @@ class FeatherlineTileService : TileService() {
         val snapshot = WearSnapshotStore.read(this)
         val selectedToken = requestParams.currentState.stateMap[SELECTED_SLOT_KEY]
         val selectedSlot = selectedToken?.let { snapshot?.findSlot(it) }
-            ?.takeIf(::isLoggable)
+            ?.takeIf { it.isQuickLoggable() }
         if (selectedSlot != null) {
             WearSyncManager.logDose(this, selectedSlot)
             markTileSent(this, selectedSlot.actionToken)
@@ -55,7 +54,9 @@ class FeatherlineTileService : TileService() {
                 titleSlot = {
                     text(
                         (
-                                snapshot?.let {
+                                snapshot?.estradiol?.let { estradiol ->
+                                    "E2 ~${estradiol.currentValueText} ${estradiol.unitLabel}"
+                                } ?: snapshot?.let {
                                     getString(
                                         R.string.wear_done_count,
                                         it.doneCount,
@@ -95,12 +96,12 @@ class FeatherlineTileService : TileService() {
                         )
                         column.addContent(
                             text(
-                                slot.medicationSummary.layoutString,
+                                "${slot.scheduledTimeText()} · ${slot.medicationSummary}".layoutString,
                                 typography = BODY_MEDIUM,
                                 maxLines = 2,
                             )
                         )
-                        if (isLoggable(slot)) {
+                        if (slot.isQuickLoggable()) {
                             column.addContent(
                                 LayoutElementBuilders.Spacer.Builder()
                                     .setHeight(DimensionBuilders.dp(8f))
@@ -147,9 +148,6 @@ class FeatherlineTileService : TileService() {
             .build()
     }
 }
-
-private fun isLoggable(slot: WearDoseSlot): Boolean =
-    slot.status == WearDoseStatus.DUE_SOON || slot.status == WearDoseStatus.OVERDUE
 
 private fun markTileSent(context: Context, actionToken: String) {
     context.getSharedPreferences(TILE_PREFERENCES, Context.MODE_PRIVATE)

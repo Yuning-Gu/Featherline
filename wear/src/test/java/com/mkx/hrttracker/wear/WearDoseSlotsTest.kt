@@ -3,9 +3,11 @@ package com.mkx.hrttracker.wear
 import com.mkx.hrttracker.wear.protocol.WearDoseRow
 import com.mkx.hrttracker.wear.protocol.WearDoseSnapshot
 import com.mkx.hrttracker.wear.protocol.WearDoseStatus
+import com.mkx.hrttracker.wear.protocol.WearEstradiolSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.LocalDate
 
 class WearDoseSlotsTest {
     @Test
@@ -55,10 +57,44 @@ class WearDoseSlotsTest {
         assertNull(snapshot.nextActionableSlot())
     }
 
-    private fun snapshot(vararg rows: WearDoseRow): WearDoseSnapshot = WearDoseSnapshot(
+    @Test
+    fun todayDoseSlots_excludesTomorrowComingUpRows() {
+        val snapshot = snapshot(
+            row("Today", "2 mg", WearDoseStatus.DONE),
+            row(
+                "Tomorrow",
+                "2 mg",
+                WearDoseStatus.UPCOMING,
+                scheduledAt = "2026-07-27T05:00",
+                groupUuid = "tomorrow",
+            ),
+            anchorDateEpochDay = LocalDate.of(2026, 7, 26).toEpochDay(),
+        )
+
+        assertEquals(listOf("Today 2 mg"), snapshot.todayDoseSlots().map { it.medicationSummary })
+    }
+
+    @Test
+    fun normalizedSamples_handlesChangingAndFlatCurves() {
+        val changing = WearEstradiolSnapshot(
+            currentValueText = "30",
+            unitLabel = "pg/mL",
+            samples = listOf(10.0, 20.0, 30.0),
+            sampleIntervalMinutes = 120,
+        )
+        val flat = changing.copy(samples = listOf(20.0, 20.0))
+
+        assertEquals(listOf(0f, 0.5f, 1f), changing.normalizedSamples())
+        assertEquals(listOf(0.5f, 0.5f), flat.normalizedSamples())
+    }
+
+    private fun snapshot(
+        vararg rows: WearDoseRow,
+        anchorDateEpochDay: Long = 1L,
+    ): WearDoseSnapshot = WearDoseSnapshot(
         generatedAtEpochMillis = 1L,
         zoneId = "UTC",
-        anchorDateEpochDay = 1L,
+        anchorDateEpochDay = anchorDateEpochDay,
         doneCount = 0,
         totalCount = rows.size,
         hideMedicationDetails = false,

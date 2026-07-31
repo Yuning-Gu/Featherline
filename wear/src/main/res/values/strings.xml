@@ -15,4 +15,10 @@
     <string name="wear_status_overdue">Overdue</string>
     <string name="wear_status_upcoming">Upcoming</string>
     <string name="wear_status_logged_outside">Logged outside window</string>
+    <string name="wear_estimated_e2">Estimated estradiol</string>
+    <string name="wear_48_hours_ago">48 h ago</string>
+    <string name="wear_now">Now</string>
+    <string name="wear_next_dose">Next dose</string>
+    <string name="wear_today_plan">Today\'s plan</string>
+    <string name="wear_estimate_disclaimer">Estimate only — not a laboratory result or medical advice.</string>
 </resources>
