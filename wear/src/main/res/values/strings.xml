@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Featherline</string>
+    <string name="tile_label">Next dose</string>
+    <string name="tile_description">Shows the next Featherline dose and opens quick logging.</string>
+    <string name="wear_title">Today</string>
+    <string name="wear_connect_phone">Open Featherline on your paired phone to sync today’s doses.</string>
+    <string name="wear_syncing">Syncing with phone…</string>
+    <string name="wear_all_done">All scheduled doses are logged.</string>
+    <string name="wear_log">Log now</string>
+    <string name="wear_sent">Sent to phone</string>
+    <string name="wear_no_phone">Phone unavailable</string>
+    <string name="wear_done_count">%1$d of %2$d logged</string>
+    <string name="wear_status_done">Logged</string>
+    <string name="wear_status_due">Due</string>
+    <string name="wear_status_overdue">Overdue</string>
+    <string name="wear_status_upcoming">Upcoming</string>
+    <string name="wear_status_logged_outside">Logged outside window</string>
+</resources>
